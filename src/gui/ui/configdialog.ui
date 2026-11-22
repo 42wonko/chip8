@@ -74,6 +74,16 @@
             </property>
            </widget>
           </item>
+          <item>
+           <widget class="QRadioButton" name="XORadioButton">
+            <property name="enabled">
+             <bool>true</bool>
+            </property>
+            <property name="text">
+             <string>XO Chip</string>
+            </property>
+           </widget>
+          </item>
          </layout>
         </widget>
        </item>

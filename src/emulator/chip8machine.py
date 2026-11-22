@@ -33,6 +33,7 @@ from emulator.chip8timers import Chip8Timers
 from emulator.constants import FONT_START, FONTSET, PROGRAM_START
 from emulator.stepresult import StepResult
 from emulator.tracerecord import TraceRecord
+from emulator.xochipaudio import XOChipAudio
 
 
 class Chip8Machine:
@@ -53,14 +54,52 @@ class Chip8Machine:
         self._cycles                = 0
         self._terminated            = False
         self._user_flags            = bytearray(16)
-        self._memory                = Chip8Memory(self._diagnostics, self._logger)
-        self._registers             = Chip8Registers(self._diagnostics, self._logger)
-        self._stack                 = Chip8Stack(self._diagnostics, self._logger, self._registers)
+        self._memory                = self._create_memory()
+        self._registers             = self._create_registers()
+        self._stack                 = self._create_stack(self._registers)
         self._timers                = Chip8Timers(self._diagnostics, self._logger)
         self._keyboard              = Chip8Keyboard(self._diagnostics, self._logger, self._trace_reporter, cycle_provider=self.cycle_counter)
-        self._framebuffer           = Chip8Framebuffer(self._diagnostics, self._logger)
+        self._framebuffer           = self._create_framebuffer()
+        self._audio                 = self._create_audio()
         self._isa: InstructionSetArchitecture | None = None
         self.reset()
+
+    ###########################################################################
+    # Private helpers
+    ###########################################################################
+    def _create_memory(self) -> Chip8Memory:
+        """Create the machine memory component."""
+        return Chip8Memory(self._diagnostics, self._logger)
+
+
+    def _create_registers(self) -> Chip8Registers:
+        """
+        Create the machine register component.
+        """
+        return Chip8Registers(self._diagnostics, self._logger)
+
+
+    def _create_stack(self, registers: Chip8Registers) -> Chip8Stack:
+        """
+        Create the call stack associated with ``registers``.
+
+        @param registers
+            Register set whose stack pointer is used by the stack.
+        """
+        return Chip8Stack(self._diagnostics, self._logger, registers)
+
+
+    def _create_framebuffer(self) -> Chip8Framebuffer:
+        """
+        Create the machine framebuffer component.
+        """
+        return Chip8Framebuffer(self._diagnostics, self._logger)
+
+
+    def _create_audio(self) -> XOChipAudio | None:
+        """Create optional architecture-specific audio hardware."""
+        return None
+
 
     ###########################################################################
     # Hardware access
@@ -119,6 +158,12 @@ class Chip8Machine:
         return self._framebuffer
 
 
+    @property
+    def audio(self) -> XOChipAudio | None:
+        """Return optional architecture-specific audio hardware."""
+        return self._audio
+
+
     def cycle_counter(self) -> int:
         """
         @brief returns the current cycle count. Needed for execution tracing in Keybord.
@@ -160,6 +205,8 @@ class Chip8Machine:
         self._timers.reset()
         self._keyboard.reset()
         self._framebuffer.reset()
+        if self._audio is not None:
+            self._audio.reset()
         self._user_flags[:] = b"\x00" * len(self._user_flags)
         self._terminated = False
         for offset, byte in enumerate(FONTSET):                 # init the builtin font

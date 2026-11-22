@@ -29,6 +29,7 @@ import numpy.typing as npt
 
 from controller.applicationlogreporter import ApplicationLogReporter
 from controller.diagnostics import DiagnosticReporter
+from emulator.chip8types import DisplayPixels
 from emulator.constants import DISPLAY_HEIGHT, DISPLAY_WIDTH
 
 SUPERCHIP_DISPLAY_WIDTH = 128
@@ -68,6 +69,16 @@ class Chip8Framebuffer:
         """Clear all pixels without changing the active resolution."""
         self._pixels.fill(False)
 
+    def display_pixels(self) -> DisplayPixels:
+        """Return pixel values for display rendering.
+
+        The default framebuffer remains monochrome. XO-CHIP overrides this
+        method to expose its two bitplanes as four combined pixel values.
+
+        @return
+            Read-only display pixel array.
+        """
+        return self.pixels()
 
     @property
     def width(self) -> int:

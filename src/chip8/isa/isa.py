@@ -21,6 +21,7 @@ from assembler.operand import AssemblerOperand, AssemblerOperandType
 from chip8.isa.instruction import Instruction
 from chip8.isa.reference import InstructionReference
 from emulator.stepresult import StepResult
+from emulator.xochipaudio import XOChipAudio
 
 if TYPE_CHECKING:
     from emulator.chip8framebuffer import Chip8Framebuffer
@@ -55,6 +56,8 @@ class InstructionExecutionContext(Protocol):
     @property
     def user_flags(self) -> bytearray: ...
 
+    @property
+    def audio(self) -> XOChipAudio | None: ...
 
 class ControlFlow(StrEnum):
     NEXT = "next"

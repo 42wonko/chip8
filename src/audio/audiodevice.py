@@ -50,7 +50,10 @@ class AudioDevice:
         self._frequency = DEFAULT_BEEPER_FREQUENCY
         self._volume = 1.0
         self._audio_output_device = "default"
-
+        self._xochip_pattern: np.ndarray | None = None
+        self._xochip_pitch = 64
+        self._xochip_frequency = 4000.0
+        self._xochip_position = 0.0
 
     ###########################################################################
     # Configuration
@@ -144,12 +147,12 @@ class AudioDevice:
         """
         with self._lock:
             self._enabled = False
+        self._xochip_position = 0.0
 
 
     def test(self) -> None:
         """
         @brief Generate a short test tone.
-
         @details
         This method only enables the generator. The caller controls the
         duration of the test.
@@ -160,7 +163,6 @@ class AudioDevice:
     def set_volume(self, volume: int) -> None:
         """
         @brief Set software output volume.
-
         @param volume
             Volume in percent [0..100].
         """
@@ -175,6 +177,26 @@ class AudioDevice:
         with self._lock:
             self._enabled = False
             self._close_stream_locked()
+
+
+    def set_xochip_audio(self, pattern: bytes | None, pitch: int = 64) -> None:
+        """Select XO-CHIP pattern playback or restore square-wave playback.
+        @param pattern
+            Sixteen-byte XO-CHIP pattern, or None for the classic beeper.
+        @param pitch
+            XO-CHIP pitch register value.
+        """
+        with self._lock:
+            if pattern is None:
+                self._xochip_pattern = None
+                return
+            if len(pattern) != 16:
+                raise ValueError("XO-CHIP audio pattern must contain exactly 16 bytes.")
+            if not 0 <= pitch <= 0xFF:
+                raise ValueError("XO-CHIP pitch must be in the range 0 through 255.")
+            self._xochip_pattern = np.unpackbits(np.frombuffer(pattern, dtype=np.uint8), bitorder="big")
+            self._xochip_pitch = pitch
+            self._xochip_frequency = 4000.0 * (2.0 ** ((pitch - 64) / 48.0))
 
 
     ###########################################################################
@@ -199,7 +221,7 @@ class AudioDevice:
     ###########################################################################
     # Audio callback
     ###########################################################################
-    def _callback( self, outdata: np.ndarray, frames: int, time, status) -> None:   # type: ignore[no-untyped-def]
+    def _callback(self, outdata: np.ndarray, frames: int, time, status) -> None:  # type: ignore[no-untyped-def]
         """
         @brief Generate audio samples.
 
@@ -207,20 +229,24 @@ class AudioDevice:
         Called from the sounddevice audio thread.
         """
         if status:
-            self._diagnostics.warning( f"Audio callback status: {status}")
-
+            self._diagnostics.warning(f"Audio callback status: {status}")
         if not self._enabled:
             outdata.fill(0)
             return
-
-        phase_increment = ( self._frequency / BEEPER_SAMPLE_RATE)
-        phases = ( self._phase + np.arange(frames) * phase_increment)
-        phases %= 1.0
-        wave = np.where( phases < 0.5, 1.0, -1.0)
-        amplitude = ( BEEPER_AMPLITUDE / 32768.0)
-        samples = ( wave * amplitude * self._volume).astype(np.float32)
-
+        amplitude = BEEPER_AMPLITUDE / 32768.0
+        pattern = self._xochip_pattern
+        if pattern is not None:
+            frequency = self._xochip_frequency
+            position_increment = frequency / BEEPER_SAMPLE_RATE
+            positions = self._xochip_position + np.arange(frames) * position_increment
+            indices = np.floor(positions).astype(np.int64) % 128
+            samples = (pattern[indices] * amplitude * self._volume).astype(np.float32)
+            self._xochip_position = ( self._xochip_position + frames * position_increment) % 128.0
+        else:
+            phase_increment = self._frequency / BEEPER_SAMPLE_RATE
+            phases = (self._phase + np.arange(frames) * phase_increment) % 1.0
+            wave = np.where(phases < 0.5, 1.0, -1.0)
+            samples = (wave * amplitude * self._volume).astype(np.float32)
+            self._phase = (self._phase + frames * phase_increment) % 1.0
         outdata[:, 0] = samples
         outdata[:, 1] = samples
-
-        self._phase = ( self._phase + frames * phase_increment) % 1.0

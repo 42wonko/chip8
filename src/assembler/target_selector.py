@@ -183,6 +183,7 @@ class TargetSelector:
             "SUPERCHIPMODERN": Target.SUPERCHIP_MODERN,
             "SCHIPMODERN": Target.SUPERCHIP_MODERN,
             "SCHIPC": Target.SCHIPC,
+            "XOCHIP": Target.XOCHIP,
         }
         target = aliases.get(normalized)
         if target is not None:

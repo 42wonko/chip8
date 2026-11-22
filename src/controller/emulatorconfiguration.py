@@ -23,6 +23,7 @@ class EmulationMode(StrEnum):
     SUPERCHIP_11 = "superchip-1.1"
     SUPERCHIP_MODERN = "superchip-modern"
     SCHIPC = "schipc"
+    XOCHIP = "xochip"
 
 
 class TraceLevel(IntEnum):
@@ -111,6 +112,7 @@ class EmulatorConfiguration:
                 EmulationMode.SUPERCHIP_11,
                 EmulationMode.SUPERCHIP_MODERN,
                 EmulationMode.SCHIPC,
+                EmulationMode.XOCHIP,
             }
             else EmulationMode.CLASSIC
         )

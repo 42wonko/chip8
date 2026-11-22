@@ -90,5 +90,14 @@ class InstructionId(IntEnum):
     SCROLL_RIGHT = 44    # 0x00FB
     SCROLL_LEFT  = 45    # 0x00FC
 
+    # XO-CHIP long instruction.
+    LD_I_LONG       = 46    # 0xF000 NNNN
+    LD_I_VX_RANGE   = 47    # 0x5XY2
+    LD_VX_RANGE_I   = 48    # 0x5XY3
+    SCROLL_UP       = 49    # 0x00DN
+    PLANE_SELECT    = 50    # 0xFN01
+    AUDIO_LOAD      = 51    # 0xF002
+    AUDIO_PITCH     = 52    # 0xFX3A
+
     UNKNOWN      = 255    # Decoder could not identify the instruction.
 

@@ -100,6 +100,15 @@ class Beeper:
         return self._audio_device.enumerate_audio_devices()
 
 
+    def set_xochip_audio(self, pattern: bytes | None, pitch: int = 64) -> None:
+        """Configure the XO-CHIP audio pattern without restarting playback.
+        @param pattern
+            Sixteen-byte pattern, or None to select the classic square wave.
+        @param pitch
+            XO-CHIP pitch register value.
+        """
+        self._audio_device.set_xochip_audio(pattern, pitch)
+
     @property
     def is_playing(self) -> bool:
         """

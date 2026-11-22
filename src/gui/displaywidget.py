@@ -19,7 +19,7 @@ from PyQt6.QtCore import QRect, QSize, Qt
 from PyQt6.QtGui import QColor, QImage, QPainter, QPaintEvent
 from PyQt6.QtWidgets import QWidget
 
-from emulator.chip8types import Framebuffer
+from emulator.chip8types import DisplayPixels
 from emulator.constants import DISPLAY_HEIGHT, DISPLAY_WIDTH
 
 
@@ -45,8 +45,8 @@ class DisplayWidget(QWidget):
 
         self._foreground_color  = QColor(Qt.GlobalColor.black)  # TODO: these colors should be configurable in the future
         self._background_color  = QColor(Qt.GlobalColor.white)
-
-        self._framebuffer: Framebuffer | None = None
+        self._plane_colors      = ( self._background_color, self._foreground_color, QColor(40, 90, 190), QColor(150, 50, 170))
+        self._framebuffer: DisplayPixels | None = None
 
         self._image = QImage( self._display_width, self._display_height, QImage.Format.Format_ARGB32)
 
@@ -71,7 +71,7 @@ class DisplayWidget(QWidget):
         self._image.fill(self._background_color)
 
 
-    def set_framebuffer( self, framebuffer: Framebuffer) -> None:
+    def set_framebuffer( self, framebuffer: DisplayPixels) -> None:
         """
         @brief Set the framebuffer to display.
 
@@ -79,7 +79,7 @@ class DisplayWidget(QWidget):
         it as read-only.
 
         @param framebuffer
-            CHIP-8 framebuffer.
+            Either a CHIP-8 monochrome or XO-CHIP composite display pixel array.
         """
         self._framebuffer = framebuffer
         self._update_image()
@@ -176,12 +176,16 @@ class DisplayWidget(QWidget):
             self._image = QImage(
                 self._display_width,
                 self._display_height,
-                QImage.Format.Format_ARGB32,
+                QImage.Format.Format_ARGB32
             )
 
+        is_monochrome = self._framebuffer.dtype.kind == "b"
         for y in range(self._display_height):
             for x in range(self._display_width):
-                color = ( self._foreground_color if self._framebuffer[y, x] else self._background_color)
-                self._image.setPixelColor( x, y, color)
+                if is_monochrome:
+                    color = self._foreground_color if self._framebuffer[y, x] else self._background_color
+                else:
+                    color = self._plane_colors[int(self._framebuffer[y, x]) & 0x03]
+                self._image.setPixelColor(x, y, color)
 
 

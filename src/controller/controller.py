@@ -57,6 +57,7 @@ from chip8.isa.schipcisa import SCHIPCInstructionSetArchitecture
 from chip8.isa.superchip10isa import SuperChip10InstructionSetArchitecture
 from chip8.isa.superchip11isa import SuperChip11InstructionSetArchitecture
 from chip8.isa.superchipmodernisa import SuperChipModernInstructionSetArchitecture
+from chip8.isa.xochipisa import XOChipInstructionSetArchitecture
 from chip8.settingsmanager import SettingsManager
 from controller.applicationlogreporter import ApplicationLogReporter
 from controller.codeanalysis import CodeAnalysis
@@ -113,7 +114,8 @@ class Chip8Controller:
         assembler_parser                            = ClassicParser(assembler_isa)
         self._assembler                             = Assembler( self._assembler_diagnostics.reporter(), assembler_isa, assembler_parser,)
         self._log_manager.set_isa(self._isa)
-        self._main_window.display.set_framebuffer(self._machine.framebuffer.pixels())
+#        self._main_window.display.set_framebuffer(self._machine.framebuffer.pixels())
+        self._main_window.display.set_framebuffer(self._machine.framebuffer.display_pixels())
         self._main_window.config_dialog.test_sound_requested.connect( self._test_sound)
         self._main_window.code_context_menu_requested.connect( self._show_code_context_menu)
         self._main_window.rom_byte_search_requested.connect(self.search_rom_bytes)
@@ -125,6 +127,7 @@ class Chip8Controller:
         self._hardware_timer.timeout.connect(self._timer_tick)
         self._beeper = Beeper(self._diagnostics.reporter(DiagnosticSource.AUDIO))
         self._beeper.configuration = self._configuration
+        self._sync_audio_configuration()
         self._keyboard_map = KeyboardMap()
         self._keyboard_map.read_settings( self._settings_manager.settings())
         self._memory_model = MemoryTableModel()
@@ -834,19 +837,17 @@ class Chip8Controller:
         """
         @brief Refresh the display widget.
         """
-        self._main_window.display.set_framebuffer(self._machine.framebuffer.pixels())
+#        self._main_window.display.set_framebuffer(self._machine.framebuffer.pixels())
+        self._main_window.display.set_framebuffer(self._machine.framebuffer.display_pixels())
 
     def _update_register_view(self) -> None:
         """
         @brief Refresh all register displays.
         """
-
         registers = self._machine.registers
         timers = self._machine.timers
-
         for label, value in zip( self._main_window.register_labels, (registers[i] for i in range(16))):
             label.setText(f"{value:02X}")
-
         self._main_window.pcRegLabel.setText( f"{registers.pc:03X}")
         instruction = self._machine.peek_instruction()
         self._main_window.InstructionLabel.setText( f"{instruction.opcode:04X}")
@@ -912,11 +913,12 @@ class Chip8Controller:
         @brief Update the CHIP-8 hardware timers.
         """
         self._machine.tick_timers()
+        self._sync_audio_configuration()
         if self._machine.timers.sound_timer > 0:
             self._beeper.start()
             self._logger.info("Beeper On")
         else:
-            self._beeper.stop()
+#            self._beeper.stop()
             self._logger.info("Beeper Off")
 #        self.update_gui()
         if not self._configuration.disable_display_updates:
@@ -950,6 +952,17 @@ class Chip8Controller:
         @brief Play a configuration test sound.
         """
         self._beeper.test(configuration)
+
+
+    def _sync_audio_configuration(self) -> None:
+        """Synchronize architecture-specific audio state with the beeper."""
+        audio = self._machine.audio
+        if audio is None:
+            self._beeper.set_xochip_audio(None)
+        else:
+            self._beeper.set_xochip_audio(audio.pattern, audio.pitch)
+        if self._machine.timers.sound_timer == 0 and self._beeper.is_playing:
+            self._beeper.stop()
 
 
     def _load_rom(self, path: Path) -> bool:
@@ -1114,6 +1127,8 @@ class Chip8Controller:
             isa = SuperChipModernInstructionSetArchitecture()
         elif target is Target.SCHIPC:
             isa = SCHIPCInstructionSetArchitecture()
+        elif target is Target.XOCHIP:
+            isa = XOChipInstructionSetArchitecture()
         else:
             raise TargetSelectionError(f"Unsupported target architecture '{target.value}'.")
         parser = ClassicParser(isa)

@@ -30,13 +30,16 @@ class Chip8Memory:
     """
     @brief CHIP-8 main memory.
     """
+
+    MEMORY_CAPACITY: int = MEMORY_SIZE
+
     def __init__(self, diagnostics: DiagnosticReporter, logger: ApplicationLogReporter) -> None:
         """
         @brief Construct an empty memory.
         """
         self._diagnostics = diagnostics
         self._logger = logger
-        self._memory: bytearray = bytearray(MEMORY_SIZE)
+        self._memory: bytearray = bytearray(self.MEMORY_CAPACITY)
 
 
     ###########################################################################
@@ -47,7 +50,7 @@ class Chip8Memory:
         @brief Reset and clear the complete memory.
         """
         self._logger.info("Clearing emulator memory.")
-        self._memory[:] = b"\x00" * MEMORY_SIZE
+        self._memory[:] = b"\x00" * self.MEMORY_CAPACITY
 
 
     def read_byte(self, address: int) -> int:
@@ -86,8 +89,8 @@ class Chip8Memory:
             ROM contents.
         """
         end: int = PROGRAM_START + len(data)
-        if end > MEMORY_SIZE:
-            self._logger.error( f"ROM size {len(data)} exceeds maximum {MEMORY_SIZE} bytes.")
+        if end > self.MEMORY_CAPACITY:
+            self._logger.error( f"ROM size {len(data)} exceeds maximum {self.MEMORY_CAPACITY} bytes.")
             self._diagnostics.error( f"ROM is too large ({len(data)} bytes).")
             raise ValueError("ROM image exceeds available memory.")
         self._logger.info( f"Copied {len(data)} ROM bytes to memory at 0x{PROGRAM_START:03X}.")
@@ -101,7 +104,7 @@ class Chip8Memory:
         @return
             Memory size in bytes.
         """
-        return MEMORY_SIZE
+        return self.MEMORY_CAPACITY
 
 
     ###########################################################################
@@ -114,8 +117,7 @@ class Chip8Memory:
         @return
             Memory size.
         """
-
-        return MEMORY_SIZE
+        return self.MEMORY_CAPACITY
 
     def __getitem__(self, address: int) -> int:
         """
@@ -127,7 +129,6 @@ class Chip8Memory:
         @return
             Byte stored at the specified address.
         """
-
         return self.read_byte(address)
 
     ###########################################################################
@@ -150,5 +151,5 @@ class Chip8Memory:
         if address < 0:
             raise IndexError( f"Memory address 0x{address:X} is out of range.")
 
-        if address + length > MEMORY_SIZE:
+        if address + length > self.MEMORY_CAPACITY:
             raise IndexError( f"Memory address 0x{address:03X} is out of range.")
