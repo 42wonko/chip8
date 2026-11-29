@@ -51,7 +51,6 @@ from assembler.target_selector import TargetSelectionError, TargetSelector
 from audio.beeper import Beeper
 from chip8.debugger import Debugger
 from chip8.isa.classicisa import ClassicInstructionSetArchitecture
-from chip8.isa.instructionid import InstructionId
 from chip8.isa.isa import InstructionSetArchitecture
 from chip8.isa.schipcisa import SCHIPCInstructionSetArchitecture
 from chip8.isa.superchip10isa import SuperChip10InstructionSetArchitecture
@@ -70,6 +69,7 @@ from controller.romsearch import find_byte_sequences
 from emulator.chip8machine import Chip8Machine
 from emulator.constants import DEFAULT_CPU_FREQUENCY, PROGRAM_START, TIMER_FREQUENCY
 from emulator.stepresult import StepResult
+from emulator.xochipmachine import XOChipMachine
 from gui.codetablemodel import CodeTableModel
 from gui.keyboarddialog import KeyboardDialog
 from gui.mainwindow import MainWindow
@@ -107,8 +107,11 @@ class Chip8Controller:
         self._cpu_frequency                         = DEFAULT_CPU_FREQUENCY     # has to be before mainwindow!
         self._main_window                           = MainWindow(self)
         self._main_window.breakpoint_toggled.connect( self._toggle_breakpoint)
-        self._machine                               = Chip8Machine(self._diagnostics.reporter(DiagnosticSource.EMULATOR), self._log_manager.application_logger(DiagnosticSource.EMULATOR), self._log_manager.execution_trace_reporter())
+#        self._machine                               = Chip8Machine(self._diagnostics.reporter(DiagnosticSource.EMULATOR), self._log_manager.application_logger(DiagnosticSource.EMULATOR), self._log_manager.execution_trace_reporter())
+#        self._isa                                   = self._create_emulator_isa(self._configuration.emulation_mode)
+#        self._machine.set_isa(self._isa)
         self._isa                                   = self._create_emulator_isa(self._configuration.emulation_mode)
+        self._machine                               = self._create_machine(self._configuration.emulation_mode)
         self._machine.set_isa(self._isa)
         assembler_isa                               = ClassicInstructionSetArchitecture()           # Chip8Machine and the assembler use different instances of the ISA
         assembler_parser                            = ClassicParser(assembler_isa)
@@ -711,11 +714,14 @@ class Chip8Controller:
             return
         pc = self._machine.registers.pc
         opcode = ( (self._machine.memory.read_byte(pc) << 8) | self._machine.memory.read_byte(pc + 1))
-        instruction = self._isa.decode(pc, opcode)
-        if instruction.id == InstructionId.CALL:
-            self._debugger.set_temporary_breakpoint(pc + 2)
-            self._code_model.refresh_address(pc + 2)
-            self._diagnostics_reporter.info( f"Stepping over call to 0x{instruction.nnn:03X}.")
+        if opcode & 0xF000 == 0x2000:
+            instruction = self._isa.decode(pc, opcode)
+            return_address = pc + instruction.length
+            self._debugger.set_temporary_breakpoint(return_address)
+            self._code_model.refresh_address(return_address)
+            self._diagnostics_reporter.info(
+                f"Stepping over call to 0x{instruction.nnn:03X}."
+            )
             self.run()
             self._logger.info("Step over")
         else:
@@ -774,7 +780,7 @@ class Chip8Controller:
         """
         self._logger.enter("configure")
         dialog = self._main_window.config_dialog
-        self._configuration.available_audio_devices = ( self._beeper.enumerate_audio_devices())
+        self._configuration.available_audio_devices = (self._beeper.enumerate_audio_devices())
         dialog.configuration = self._configuration
         if not self._main_window.configure():
             self._logger.leave("configure")
@@ -785,12 +791,32 @@ class Chip8Controller:
         self._log_manager.configure(self._configuration)        # Reconfigure all subsystems.
         self._beeper.configuration = self._configuration
         if architecture_changed:
+            rom_data = self._current_rom_data
             self._isa = self._create_emulator_isa(self._configuration.emulation_mode)
+            self._machine = self._create_machine(self._configuration.emulation_mode)
             self._machine.set_isa(self._isa)
+            self._main_window.display.set_framebuffer(self._machine.framebuffer.display_pixels())
+            self._memory_model.set_memory(self._machine.memory)
+            self._code_analysis.set_memory(self._machine.memory)
             self._code_analysis.set_isa(self._isa)
             self._log_manager.set_isa(self._isa)
+            self._sync_audio_configuration()
+            if rom_data is not None:
+                maximum_size = len(self._machine.memory) - PROGRAM_START
+                if len(rom_data) > maximum_size:
+                    message = (
+                        f"ROM '{self._current_rom.name if self._current_rom else ''}' is too large for the selected architecture "
+                        f"({len(rom_data)} bytes; maximum {maximum_size} bytes)."
+                    )
+                    self._diagnostics_reporter.error(message)
+                    self._logger.error(message)
+                    self._current_rom = None
+                    self._current_rom_data = None
+                    self._main_window.set_rom_title(None)
+                    self._settings_manager.settings().remove("recent/last_rom")
             self.reset()
             if self._current_rom_data is None:
+                self._code_analysis.set_rom_range(PROGRAM_START, PROGRAM_START)
                 self._code_analysis.clear_runtime_observations()
                 self._code_analysis.rebuild()
                 self._code_model.refresh()
@@ -833,6 +859,16 @@ class Chip8Controller:
     ###########################################################################
     # Private helpers
     ###########################################################################
+
+    def _create_machine(self, mode: EmulationMode) -> Chip8Machine:
+        """Create the virtual machine for the selected emulation mode."""
+        diagnostics = self._diagnostics.reporter(DiagnosticSource.EMULATOR)
+        logger = self._log_manager.application_logger(DiagnosticSource.EMULATOR)
+        tracer = self._log_manager.execution_trace_reporter()
+        if mode is EmulationMode.XOCHIP:
+            return XOChipMachine(diagnostics, logger, tracer)
+        return Chip8Machine(diagnostics, logger, tracer)
+
     def _update_display(self) -> None:
         """
         @brief Refresh the display widget.
@@ -982,7 +1018,19 @@ class Chip8Controller:
             self._logger.error(f"Failed to load ROM '{path}'.")
             self._diagnostics_reporter.error( f"Unable to load ROM '{path.name}': {error}")
             return False
-
+        maximum_size = len(self._machine.memory) - PROGRAM_START
+        if len(data) > maximum_size:
+            message = (
+                f"Unable to load ROM '{path.name}': "
+                f"image size ({len(data)} bytes) exceeds "
+                f"available memory ({maximum_size} bytes)."
+            )
+            self._diagnostics_reporter.error(message)
+            self._logger.error(message)
+            self._settings_manager.settings().remove("recent/last_rom")
+            self._current_rom = None
+            self._current_rom_data = None
+            return False
         self._current_rom = path
         self._current_rom_data = data
         self._settings_manager.settings().setValue( "recent/last_rom", str(path))
@@ -1101,6 +1149,8 @@ class Chip8Controller:
             return SuperChipModernInstructionSetArchitecture()
         if mode is EmulationMode.SCHIPC:
             return SCHIPCInstructionSetArchitecture()
+        if mode is EmulationMode.XOCHIP:
+            return XOChipInstructionSetArchitecture()
         raise ValueError(f"Emulation mode '{mode.value}' is not implemented yet.")
 
 

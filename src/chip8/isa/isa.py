@@ -18,10 +18,10 @@ from typing import TYPE_CHECKING, Protocol
 
 from assembler.instruction import AssemblerInstruction
 from assembler.operand import AssemblerOperand, AssemblerOperandType
+from audio.xochipaudio import XOChipAudio
 from chip8.isa.instruction import Instruction
 from chip8.isa.reference import InstructionReference
 from emulator.stepresult import StepResult
-from emulator.xochipaudio import XOChipAudio
 
 if TYPE_CHECKING:
     from emulator.chip8framebuffer import Chip8Framebuffer

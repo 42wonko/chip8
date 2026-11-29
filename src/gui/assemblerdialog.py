@@ -128,6 +128,10 @@ class AssemblerDialog(QDialog):
             return Target.SUPERCHIP_11
         if index == 4:
             return Target.SUPERCHIP_MODERN
+        if index == 5:
+            return Target.SCHIPC
+        if index == 6:
+            return Target.XOCHIP
         return None
 
     def _options(self) -> AssemblyOptions:

@@ -78,7 +78,7 @@ class MemoryTableModel(QAbstractTableModel):
             return
 
         top_left = self.index(0, 0)
-        bottom_right = self.index(255, 15)
+        bottom_right = self.index(self.rowCount() - 1, 15)
         self.dataChanged.emit( top_left, bottom_right, [Qt.ItemDataRole.DisplayRole])
 
 
@@ -129,9 +129,11 @@ class MemoryTableModel(QAbstractTableModel):
     ###########################################################################
     # QAbstractTableModel implementation
     ###########################################################################
-    def rowCount( self, parent: QModelIndex = QModelIndex()) -> int:
+    def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:
         del parent
-        return 256
+        if self._memory is None:
+            return 0
+        return len(self._memory) // 16
 
 
     def columnCount( self, parent: QModelIndex = QModelIndex()) -> int:

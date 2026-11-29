@@ -2604,6 +2604,7 @@ class Chip8ControllerTest(unittest.TestCase):
         controller.run.assert_called_once_with()
         messages = [ diagnostic.message for diagnostic in controller._diagnostics ]
         self.assertEqual( messages, ["Stepping over call to 0x345."])
+        self.assertEqual(controller._debugger.temporary_breakpoint, 0x302)
 
 
     def test_step_over_non_call_does_not_report_diagnostic(self) -> None:
@@ -2941,3 +2942,28 @@ class Chip8ControllerTest(unittest.TestCase):
                     for message in messages
                 )
             )
+
+
+    def test_configure_architecture_change_discards_oversized_rom(self) -> None:
+        """Verify an oversized ROM is discarded when switching to a smaller architecture."""
+        controller = create_controller( EmulatorConfiguration(emulation_mode=EmulationMode.XOCHIP))
+        controller._current_rom = Path("large-rom.ch8")
+        controller._current_rom_data = bytes(4096 - 0x200 + 1)
+        controller._diagnostics.clear()
+        dialog = controller._main_window.config_dialog
+        def accept_changed_configuration() -> bool:
+            dialog.configuration = EmulatorConfiguration( emulation_mode=EmulationMode.CLASSIC)
+            return True
+        controller._main_window.configure = MagicMock( side_effect=accept_changed_configuration)
+        controller.reset = MagicMock()
+        controller.configure()
+        self.assertEqual( controller._configuration.emulation_mode, EmulationMode.CLASSIC)
+        self.assertIsNone(controller._current_rom)
+        self.assertIsNone(controller._current_rom_data)
+        controller._settings_manager.settings().remove.assert_called_once_with( "recent/last_rom")
+        controller._main_window.set_rom_title.assert_called_once_with(None)
+        controller.reset.assert_called_once()
+        messages = [diagnostic.message for diagnostic in controller._diagnostics]
+        self.assertTrue(any("too large for the selected architecture" in message for message in messages))
+        self.assertIn("Emulator configuration updated.", messages)
+

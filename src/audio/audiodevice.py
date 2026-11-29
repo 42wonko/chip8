@@ -54,6 +54,8 @@ class AudioDevice:
         self._xochip_pitch = 64
         self._xochip_frequency = 4000.0
         self._xochip_position = 0.0
+        self._test_tone = False
+
 
     ###########################################################################
     # Configuration
@@ -147,6 +149,7 @@ class AudioDevice:
         """
         with self._lock:
             self._enabled = False
+            self._test_tone = False
         self._xochip_position = 0.0
 
 
@@ -154,9 +157,11 @@ class AudioDevice:
         """
         @brief Generate a short test tone.
         @details
-        This method only enables the generator. The caller controls the
-        duration of the test.
+        The test tone temporarily overrides the selected XO-CHIP pattern.
+        The caller controls the duration of the test.
         """
+        with self._lock:
+            self._test_tone = True
         self.start()
 
 
@@ -235,13 +240,24 @@ class AudioDevice:
             return
         amplitude = BEEPER_AMPLITUDE / 32768.0
         pattern = self._xochip_pattern
-        if pattern is not None:
+        if self._test_tone and pattern is not None:
+            test_pattern = np.unpackbits( np.frombuffer(bytes([0x0F]) * 16, dtype=np.uint8), bitorder="big")
+            pattern = test_pattern
+            frequency = 4000.0
+        elif pattern is not None:
             frequency = self._xochip_frequency
-            position_increment = frequency / BEEPER_SAMPLE_RATE
-            positions = self._xochip_position + np.arange(frames) * position_increment
-            indices = np.floor(positions).astype(np.int64) % 128
-            samples = (pattern[indices] * amplitude * self._volume).astype(np.float32)
-            self._xochip_position = ( self._xochip_position + frames * position_increment) % 128.0
+        else:
+            frequency = 0.0
+        if pattern is not None:
+            if np.all(pattern == pattern[0]):
+                samples = np.zeros(frames, dtype=np.float32)
+            else:
+                position_increment = frequency / BEEPER_SAMPLE_RATE
+                positions = self._xochip_position + np.arange(frames) * position_increment
+                indices = np.floor(positions).astype(np.int64) % 128
+                wave = np.where(pattern[indices] != 0, 1.0, -1.0)
+                samples = (wave * amplitude * self._volume).astype(np.float32)
+                self._xochip_position = ( self._xochip_position + frames * position_increment) % 128.0
         else:
             phase_increment = self._frequency / BEEPER_SAMPLE_RATE
             phases = (self._phase + np.arange(frames) * phase_increment) % 1.0
@@ -250,3 +266,4 @@ class AudioDevice:
             self._phase = (self._phase + frames * phase_increment) % 1.0
         outdata[:, 0] = samples
         outdata[:, 1] = samples
+

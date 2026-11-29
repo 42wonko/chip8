@@ -152,6 +152,7 @@ class ConfigDialog(QDialog):
             EmulationMode.SUPERCHIP_11: self.super11RadioButton,
             EmulationMode.SUPERCHIP_MODERN: self.superModernRadioButton,
             EmulationMode.SCHIPC: self.superCRadioButton,
+            EmulationMode.XOCHIP: self.XORadioButton,
         }[configuration.emulation_mode].setChecked(True)
         self.disableDisplayUpdatesCheckBox.setChecked( configuration.disable_display_updates)
         self.applicationLoggingGroupBox.setChecked(configuration.logging_enabled)
@@ -175,6 +176,8 @@ class ConfigDialog(QDialog):
             return EmulationMode.SUPERCHIP_MODERN
         if self.superCRadioButton.isChecked():
             return EmulationMode.SCHIPC
+        if self.XORadioButton.isChecked():
+            return EmulationMode.XOCHIP
         return EmulationMode.CLASSIC
 
 

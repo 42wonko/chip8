@@ -38,6 +38,7 @@ class Beeper:
         self._test_timer.setSingleShot(True)
         self._test_timer.timeout.connect(self.stop)
 
+
     def start(self) -> None:
         """
         @brief Start the CHIP-8 beep.
@@ -70,6 +71,8 @@ class Beeper:
         if configuration is not None:
             self.configuration = configuration
             self.start()
+            if self._playing:
+                self._audio_device.test()
             self._test_timer.start(500)
 
 

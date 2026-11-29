@@ -1,6 +1,7 @@
 import unittest
 
 from chip8.isa.classicisa import ClassicInstructionSetArchitecture
+from chip8.isa.xochipisa import XOChipInstructionSetArchitecture
 from controller.codeanalysis import CodeAnalysis, CodeStatus
 from controller.diagnostic import DiagnosticSource
 from controller.diagnostics import Diagnostics
@@ -478,9 +479,7 @@ class TestCodeAnalysis(unittest.TestCase):
         self.load_rom(
             0x22, 0x00  # CALL 200: recursive call to itself
         )
-
         self.analysis.rebuild()
-
         warnings = [
             diagnostic
             for diagnostic in self.diagnostics
@@ -489,3 +488,47 @@ class TestCodeAnalysis(unittest.TestCase):
         ]
         self.assertTrue(warnings)
         self.assertEqual(warnings[0].address, PROGRAM_START)
+
+
+
+    def test_xochip_long_instruction_is_one_four_byte_code_row(self) -> None:
+        """
+        @brief Verify that XO-CHIP LDI is represented as one four-byte row.
+        """
+        self.analysis.set_isa(XOChipInstructionSetArchitecture())
+        self.load_rom(
+            0xF0, 0x00, 0x12, 0x34,  # LDI 0x1234
+            0x00, 0xE0               # CLS
+        )
+        self.analysis.rebuild()
+        ldi_row_index = self.analysis.find_row(PROGRAM_START)
+        self.assertIsNotNone(ldi_row_index)
+        ldi_row = self.analysis.row(ldi_row_index)
+        self.assertEqual(ldi_row.address, PROGRAM_START)
+        self.assertEqual(ldi_row.raw_bytes, bytes((0xF0, 0x00, 0x12, 0x34)))
+        self.assertEqual(ldi_row.interpretation, "LD I, #1234")
+        self.assertEqual(ldi_row.status, CodeStatus.CODE)
+        self.assertEqual(ldi_row.length, 4)
+        # The immediate word must not be interpreted as another instruction.
+        for offset in range(1, 4):
+            self.assertIsNone(self.analysis.find_row(PROGRAM_START + offset))
+        cls_row_index = self.analysis.find_row(PROGRAM_START + 4)
+        self.assertIsNotNone(cls_row_index)
+        cls_row = self.analysis.row(cls_row_index)
+        self.assertEqual(cls_row.address, PROGRAM_START + 4)
+        self.assertEqual(cls_row.raw_bytes, bytes((0x00, 0xE0)))
+        self.assertEqual(cls_row.interpretation, "CLS")
+        self.assertEqual(cls_row.status, CodeStatus.CODE)
+        self.assertEqual(cls_row.length, 2)
+
+
+    def test_xochip_truncated_long_instruction_is_not_decoded(self) -> None:
+        """
+        @brief Verify that an incomplete XO-CHIP long instruction is rejected.
+        """
+        self.analysis.set_isa(XOChipInstructionSetArchitecture())
+        address = self.memory.size() - 2
+        self.memory.write_byte(address, 0xF0)
+        self.memory.write_byte(address + 1, 0x00)
+        self.assertIsNone(self.analysis._decode_instruction(address))
+

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from assembler.instruction import AssemblerInstruction
+from assembler.operand import AssemblerOperand, AssemblerOperandType
+from audio.xochipaudio import XOChipAudio
 from chip8.isa.instruction import Instruction
 from chip8.isa.instructionid import InstructionId
 from chip8.isa.isa import ControlFlow, InstructionAnalysis, InstructionExecutionContext
@@ -11,7 +14,6 @@ from chip8.isa.superchip11isa import SuperChip11InstructionSetArchitecture
 from chip8.isa.xochipinstruction import XOChipInstruction
 from emulator.constants import DISPLAY_WIDTH, WORD_MASK
 from emulator.stepresult import StepResult
-from emulator.xochipaudio import XOChipAudio
 from emulator.xochipframebuffer import XOChipFramebuffer
 
 
@@ -47,8 +49,11 @@ class XOChipInstructionSetArchitecture(SuperChip11InstructionSetArchitecture):
             InstructionId.AUDIO_PITCH: self._format_audio_pitch
         })
         self._reference_handlers.update({
+            InstructionId.LD_I_LONG: self._references_ld_i,
             InstructionId.SCROLL_UP: self._references_none,
-            InstructionId.PLANE_SELECT: self._references_none
+            InstructionId.PLANE_SELECT: self._references_none,
+            InstructionId.AUDIO_LOAD: self._references_none,
+            InstructionId.AUDIO_PITCH: self._references_vx_read
         })
 
     def decode(self, address: int, opcode: int) -> Instruction:
@@ -547,3 +552,152 @@ class XOChipInstructionSetArchitecture(SuperChip11InstructionSetArchitecture):
             Assembly-style instruction text.
         """
         return f"PITCH V{instruction.x:X}"
+
+
+    def assembler_address_limit(self) -> int:
+        """Return the highest address available to the XO-CHIP assembler."""
+        return WORD_MASK
+
+
+    def assembler_mnemonics(self) -> frozenset[str]:
+        """Return Super-CHIP 1.1 mnemonics plus XO-CHIP long-form instructions."""
+        return super().assembler_mnemonics() | frozenset({
+            "LDI",
+            "PLANE",
+            "AUDIO",
+            "PITCH"
+        })
+
+
+    def create_assembler_instruction( self, mnemonic: str, operands: tuple[AssemblerOperand, ...]) -> AssemblerInstruction:
+        """Create XO-CHIP-specific assembler instructions.
+
+        @param mnemonic
+            Assembly instruction mnemonic.
+
+        @param operands
+            Evaluated assembler operands.
+
+        @return
+            Architecture-specific assembler instruction.
+
+        @exception ValueError
+            If the mnemonic or operand combination is invalid.
+        """
+        name = mnemonic.upper()
+        if name == "LDI":
+            if len(operands) != 1 or operands[0].type is not AssemblerOperandType.ADDRESS:
+                raise ValueError("LDI requires exactly one address operand.")
+            immediate = operands[0].value
+            if not 0 <= immediate <= WORD_MASK:
+                raise ValueError("LDI address must be in the range 0x0000 to 0xFFFF.")
+            return AssemblerInstruction( id=InstructionId.LD_I_LONG, immediate=immediate)
+        if name == "PLANE":
+            if len(operands) != 1 or operands[0].type is not AssemblerOperandType.VALUE:
+                raise ValueError("PLANE requires exactly one plane-mask operand.")
+            plane_mask = operands[0].value
+            if not 0 <= plane_mask <= 3:
+                raise ValueError("PLANE mask must be in the range 0 to 3.")
+            return AssemblerInstruction(
+                id=InstructionId.PLANE_SELECT,
+                x=plane_mask
+            )
+        if name == "AUDIO":
+            if operands:
+                raise ValueError("AUDIO does not accept operands.")
+            return AssemblerInstruction(id=InstructionId.AUDIO_LOAD)
+        if name == "PITCH":
+            if len(operands) != 1 or operands[0].type is not AssemblerOperandType.REGISTER:
+                raise ValueError("PITCH requires exactly one register operand.")
+            return AssemblerInstruction(id=InstructionId.AUDIO_PITCH, x=operands[0].value)
+        return super().create_assembler_instruction(name, operands)
+
+
+    def assembler_operand_signatures( self, mnemonic: str, operand_count: int) -> tuple[tuple[AssemblerOperandType, ...], ...]:
+        """Describe valid operand types for XO-CHIP instructions.
+
+        @param mnemonic
+            Assembly instruction mnemonic.
+
+        @param operand_count
+            Number of supplied operands.
+
+        @return
+            Valid operand signatures.
+        """
+        if mnemonic.upper() == "LDI":
+            if operand_count == 1:
+                return ((AssemblerOperandType.ADDRESS,),)
+            return ()
+        if mnemonic.upper() == "PLANE":
+            if operand_count == 1:
+                return ((AssemblerOperandType.VALUE,),)
+            return ()
+        if mnemonic.upper() == "AUDIO":
+            return ((),) if operand_count == 0 else ()
+        if mnemonic.upper() == "PITCH":
+            if operand_count == 1:
+                return ((AssemblerOperandType.REGISTER,),)
+            return ()
+        return super().assembler_operand_signatures(mnemonic, operand_count)
+
+
+    def assembler_instruction_size(self, mnemonic: str, operand_count: int) -> int:
+        """Return the encoded size of XO-CHIP assembler instructions.
+
+        @param mnemonic
+            Assembly instruction mnemonic.
+
+        @param operand_count
+            Number of supplied operands.
+
+        @return
+            Instruction size in bytes, or zero for an invalid signature.
+        """
+        if mnemonic.upper() == "LDI":
+            return 4 if operand_count == 1 else 0
+        return super().assembler_instruction_size(mnemonic, operand_count)
+
+
+    def instruction_size(self, instruction: AssemblerInstruction) -> int:
+        """Return the encoded size of an assembler instruction.
+
+        @param instruction
+            Instruction whose encoded size is requested.
+
+        @return
+            Instruction size in bytes.
+        """
+        if instruction.id is InstructionId.LD_I_LONG:
+            return 4
+        return super().instruction_size(instruction)
+
+
+    def encode(self, instruction: AssemblerInstruction) -> int:
+        """Encode XO-CHIP-specific assembler instructions.
+
+        @param instruction
+            Instruction to encode.
+
+        @return
+            Encoded instruction value.
+
+        @exception ValueError
+            If a required operand is missing or outside its valid range.
+        """
+        if instruction.id is InstructionId.LD_I_LONG:
+            if instruction.immediate is None or not 0 <= instruction.immediate <= WORD_MASK:
+                raise ValueError("LDI requires a 16-bit immediate address.")
+            return 0xF0000000 | instruction.immediate
+        if instruction.id is InstructionId.PLANE_SELECT:
+            if instruction.x is None or not 0 <= instruction.x <= 3:
+                raise ValueError("PLANE requires a plane mask in the range 0 to 3.")
+            return 0xF001 | (instruction.x << 8)
+        if instruction.id is InstructionId.AUDIO_LOAD:
+            return 0xF002
+        if instruction.id is InstructionId.AUDIO_PITCH:
+            if instruction.x is None or not 0 <= instruction.x <= 0xF:
+                raise ValueError("PITCH requires a register from V0 to VF.")
+            return 0xF03A | (instruction.x << 8)
+        return super().encode(instruction)
+

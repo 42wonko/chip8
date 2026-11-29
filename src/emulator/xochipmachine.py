@@ -1,5 +1,6 @@
 """XO-CHIP virtual machine hardware composition."""
 
+from audio.xochipaudio import XOChipAudio
 from chip8.isa.instruction import Instruction
 from chip8.isa.xochipisa import XOChipInstructionSetArchitecture
 from emulator.chip8framebuffer import Chip8Framebuffer
@@ -7,7 +8,6 @@ from emulator.chip8machine import Chip8Machine
 from emulator.chip8memory import Chip8Memory
 from emulator.chip8registers import Chip8Registers
 from emulator.chip8stack import Chip8Stack
-from emulator.xochipaudio import XOChipAudio
 from emulator.xochipframebuffer import XOChipFramebuffer
 from emulator.xochipmemory import XOChipMemory
 from emulator.xochipregisters import XOChipRegisters

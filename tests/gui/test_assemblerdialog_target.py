@@ -29,6 +29,11 @@ class AssemblerDialogTargetTest(unittest.TestCase):
     def test_superchip_modern_selection_returns_modern_target(self) -> None:
         self.assertEqual(self._selected_target(4), Target.SUPERCHIP_MODERN)
 
+    def test_schipc_selection_returns_schipc_target(self) -> None:
+        self.assertEqual(self._selected_target(5), Target.SCHIPC)
+
+    def test_xochip_selection_returns_xochip_target(self) -> None:
+        self.assertEqual(self._selected_target(6), Target.XOCHIP)
 
 if __name__ == "__main__":
     unittest.main()

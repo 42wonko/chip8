@@ -40,4 +40,5 @@ class AssemblerInstruction:
     n: int | None = None
     nn: int | None = None
     nnn: int | None = None
+    immediate: int | None = None
 

@@ -23,6 +23,7 @@ from enum import StrEnum
 
 from chip8.isa.instruction import Instruction
 from chip8.isa.isa import ControlFlow, InstructionSetArchitecture
+from chip8.isa.xochipisa import XOChipInstructionSetArchitecture
 from controller.applicationlogreporter import ApplicationLogReporter
 from controller.diagnostics import DiagnosticReporter
 from emulator.chip8memory import Chip8Memory
@@ -154,6 +155,16 @@ class CodeAnalysis:
         self._rom_end = end
 
 
+    def set_memory(self, memory: Chip8Memory) -> None:
+        """
+        @brief Set the emulator memory used for code analysis.
+
+        @param memory
+            Emulator memory.
+        """
+        self._memory = memory
+
+
     def rebuild(self) -> None:
         """
         @brief Rebuild the complete analysis.
@@ -222,10 +233,8 @@ class CodeAnalysis:
     def _get_word(self, address: int) -> int | None:
         """
         @brief Read a 16-bit word from memory.
-
         @param address
             Address of the first byte.
-
         @return
             The 16-bit big-endian value or None if the word extends beyond
             memory.
@@ -236,7 +245,28 @@ class CodeAnalysis:
             return None
         return (self._memory[address] << 8) | self._memory[address + 1]
 
+
     def _decode_instruction(self, address: int) -> Instruction | None:
+        """
+        @brief Decode the instruction at the specified address.
+        @param address
+            Instruction address.
+        @return
+            The decoded instruction or None if the instruction extends
+            beyond memory.
+        """
+        opcode = self._get_word(address)
+        if opcode is None:
+            return None
+        if isinstance(self._isa, XOChipInstructionSetArchitecture) and opcode == 0xF000:
+            immediate = self._get_word(address + 2)
+            if immediate is None:
+                return None
+            return self._isa.decode_long(address, immediate)
+        return self._isa.decode(address, opcode)
+
+
+    def decode_instruction(self, address: int) -> Instruction | None:
         """
         @brief Decode the instruction at the specified address.
 
@@ -247,10 +277,7 @@ class CodeAnalysis:
             The decoded instruction or None if the instruction extends
             beyond memory.
         """
-        opcode = self._get_word(address)
-        if opcode is None:
-            return None
-        return self._isa.decode(address, opcode)
+        return self._decode_instruction(address)
 
 
     def analyze_observed_bnnn_target( self, instruction_address: int, target: int) -> bool:
@@ -304,12 +331,9 @@ class CodeAnalysis:
             if not (self._rom_start <= address < self._rom_end):
                 continue
 
-            opcode = self._get_word(address)
-
-            if opcode is None:
+            instruction = self._decode_instruction(address)
+            if instruction is None:
                 continue
-
-            instruction = self._isa.decode(address, opcode)
             analysis = self._isa.analyze(instruction)
             if not analysis.is_code:
                 self._status[address] = CodeStatus.DATA
@@ -317,10 +341,8 @@ class CodeAnalysis:
                     self._status[address + 1] = CodeStatus.DATA
                 continue
             self._instructions[address] = instruction
-            self._status[address] = CodeStatus.CODE
-
-            if address + 1 < self._rom_end:
-                self._status[address + 1] = CodeStatus.CODE
+            for offset in range(instruction.length):
+                self._status[address + offset] = CodeStatus.CODE
 
             match analysis.control_flow:
                 case ControlFlow.NEXT:
@@ -336,46 +358,35 @@ class CodeAnalysis:
                         )
 
                 case ControlFlow.CONDITIONAL_BRANCH:
-                    for target in analysis.targets:
-                        worklist.append(
-                            WorkItem(target, work.call_stack)
+                    branch_targets: tuple[int, ...]
+                    if len(analysis.targets) == 2:
+                        next_instruction = self._decode_instruction(
+                            analysis.targets[0]
                         )
+                        skipped_length = (
+                            next_instruction.length
+                            if next_instruction is not None
+                            else 2
+                        )
+                        branch_targets = ( analysis.targets[0], analysis.targets[0] + skipped_length)
+                    else:
+                        branch_targets = analysis.targets
+                    for target in branch_targets:
+                        worklist.append( WorkItem(target, work.call_stack))
 
                 case ControlFlow.CALL:
                     for target in analysis.targets:
-                        if any(
-                            frame.callee == target
-                            for frame in work.call_stack
-                        ):
-                            self._diagnostics.warning(
-                                "Potential recursive CALL path detected; analysis terminated this path.",
-                                instruction.address
-                            )
+                        if any( frame.callee == target for frame in work.call_stack):
+                            self._diagnostics.warning( "Potential recursive CALL path detected; analysis terminated this path.", instruction.address)
                             continue
-
-                        call_stack = work.call_stack + (
-                            CallFrame(
-                                callee=target,
-                                return_address=instruction.address + 2
-                            ),
-                        )
-
-                        worklist.append(
-                            WorkItem(target, call_stack)
-                        )
+                        call_stack = work.call_stack + ( CallFrame( callee=target, return_address=instruction.address + instruction.length),)
+                        worklist.append( WorkItem(target, call_stack))
 
                 case ControlFlow.RETURN:
                     if not work.call_stack:
                         continue
-
                     frame = work.call_stack[-1]
-
-                    worklist.append(
-                        WorkItem(
-                            frame.return_address,
-                            work.call_stack[:-1]
-                        )
-                    )
+                    worklist.append( WorkItem( frame.return_address, work.call_stack[:-1]))
 
                 case ControlFlow.TERMINATE:
                     continue
@@ -392,8 +403,16 @@ class CodeAnalysis:
             instruction = self._instructions.get(address)
             if instruction is not None:
                 self._address_to_row[address] = len(rows)
-                rows.append( CodeRow( address=address, raw_bytes=bytes((self._memory[address], self._memory[address + 1])), interpretation=self._isa.format(instruction), status=self._status[address]))
-                address += 2
+                raw_bytes = bytes( self._memory[address + offset] for offset in range(instruction.length))
+                rows.append(
+                    CodeRow(
+                        address=address,
+                        raw_bytes=raw_bytes,
+                        interpretation=self._isa.format(instruction),
+                        status=self._status[address]
+                    )
+                )
+                address += instruction.length
                 continue
             self._address_to_row[address] = len(rows)
             rows.append( CodeRow( address=address, raw_bytes=bytes((self._memory[address],)), interpretation=f"{self._memory[address]:02X}", status=self._status[address],))

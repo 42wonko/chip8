@@ -121,15 +121,17 @@ class CodeGenerator:
                 if address + instruction_size - 1 > self._address_limit:
                     raise SemanticAnalysisError( "Instruction exceeds the assembler address space.", statement.location)
                 opcode = self._encoder.encode(instruction)
-                self._write_word(image, address, opcode)
+                data = opcode.to_bytes(instruction_size, byteorder="big")
+                for offset, value in enumerate(data):
+                    image[address + offset] = value
                 self._records.append(
                     CodeGenerationRecord(
                         line=statement.location.line,
                         address=address,
-                        data=bytes([ (opcode >> 8) & 0xFF, opcode & 0xFF ])
+                        data=data
                     )
                 )
-                address += self._encoder.instruction_size(instruction)
+                address += instruction_size
                 continue
 
             if isinstance(statement, DirectiveNode):

@@ -107,7 +107,9 @@ class TestAssemblerDialogNonQt(unittest.TestCase):
             1: Target.COSMAC,
             2: Target.SUPERCHIP_10,
             3: Target.SUPERCHIP_11,
-            4: Target.SUPERCHIP_MODERN
+            4: Target.SUPERCHIP_MODERN,
+            5: Target.SCHIPC,
+            6: Target.XOCHIP
         }
         for index, expected_target in expected_targets.items():
             with self.subTest(index=index):

@@ -17,11 +17,9 @@ class TestXOChipAudioDevice(unittest.TestCase):
         self.device._enabled = True
         self.device._xochip_frequency = 44100.0
         output = np.zeros((8, 2), dtype=np.float32)
-
         self.device._callback(output, 8, None, None)
-
         self.assertGreater(output[0, 0], 0.0)
-        self.assertTrue(np.all(output[1:] == 0.0))
+        self.assertTrue(np.all(output[1:] < 0.0))
         self.assertTrue(np.array_equal(output[:, 0], output[:, 1]))
 
     def test_pitch_controls_pattern_playback_rate(self) -> None:

@@ -18,6 +18,7 @@ MIT License
 
 from __future__ import annotations
 
+from audio.xochipaudio import XOChipAudio
 from chip8.isa.instruction import Instruction
 from chip8.isa.instructionid import InstructionId
 from chip8.isa.isa import InstructionSetArchitecture
@@ -33,7 +34,6 @@ from emulator.chip8timers import Chip8Timers
 from emulator.constants import FONT_START, FONTSET, PROGRAM_START
 from emulator.stepresult import StepResult
 from emulator.tracerecord import TraceRecord
-from emulator.xochipaudio import XOChipAudio
 
 
 class Chip8Machine:

@@ -750,7 +750,8 @@ class ClassicInstructionSetArchitecture(InstructionSetArchitecture):
 
 
     def analyze(self, instruction: Instruction) -> InstructionAnalysis:
-        next_address = instruction.address + 2
+#        next_address = instruction.address + 2
+        next_address = instruction.address + instruction.length
 
         match instruction.id:
             case InstructionId.RET:

@@ -38,3 +38,8 @@ class Instruction:
     n: int
     nn: int
     nnn: int
+
+    @property
+    def length(self) -> int:
+        """Return the encoded instruction length in bytes."""
+        return 2
